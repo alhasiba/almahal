@@ -206,6 +206,13 @@ nav button{color:#d9d2f2!important;background:#2a1d4d!important;border-radius:14
 nav button .ne{font-size:1.25rem;line-height:1}
 nav button[aria-current="page"]{background:#8b5cf6!important;color:#ffffff!important;font-weight:700}
 nav .nbadge{top:3px!important;left:3px!important}
+
+body.cust header,body.cust nav,body.cust .daybar,body.cust #dayNote,body.cust main>section,body.cust .wtag,body.cust #drw,body.cust #drwOv{display:none!important}
+body.cust #stClose,body.cust #stRename,body.cust #stCust,body.cust .x[data-del],body.cust #ledger .hint,body.cust #aDate,body.cust label[for="aDate"]{display:none!important}
+body.cust #sheet .panel{max-height:none;min-height:100%;border-radius:0}
+body.cust #sheet{background:var(--bg)}
+#custHead{display:none}body.cust #custHead{display:block;background:#2a1d4d;color:#ece8fa;border-radius:12px;padding:10px 12px;margin:0 0 10px;font-size:.9rem}
+body.worker #stCust{display:none!important}
 </style>
 </head>
 <body>
@@ -401,7 +408,8 @@ nav .nbadge{top:3px!important;left:3px!important}
 </section>
 <datalist id="people"></datalist>
 <div class="sheet" id="sheet" hidden><div class="panel" role="dialog" aria-modal="true" aria-labelledby="accName">
-  <div class="acchead"><div><div style="display:flex;align-items:center;gap:8px"><h2 id="accName" style="margin:0"></h2><button class="btn small" id="stRename" style="min-height:34px;padding:0 10px;font-size:.85rem">✏️ تعديل الاسم</button></div><div id="accBal" class="amt"></div></div><button class="x" id="stClose" aria-label="إغلاق" style="font-size:1.6rem">×</button></div>
+  <div class="acchead"><div><div style="display:flex;align-items:center;gap:8px"><h2 id="accName" style="margin:0"></h2><button class="btn small" id="stRename" style="min-height:34px;padding:0 10px;font-size:.85rem">✏️ تعديل الاسم</button><button class="btn small" id="stCust" style="min-height:34px;padding:0 10px;font-size:.85rem">👤 دخول العميل</button></div><div id="accBal" class="amt"></div></div><button class="x" id="stClose" aria-label="إغلاق" style="font-size:1.6rem">×</button></div>
+  <div id="custHead">👋 هذا حسابك في المحل. سجّل اللي أخذته أو سدّدته، ويوصل للمحل على طول.</div>
   <div class="box">
     <div class="row">
       <div><label for="aAmt">المبلغ</label><input id="aAmt" type="number" inputmode="decimal" min="0"></div>
@@ -559,7 +567,7 @@ function applySnap(s){
     else if(doc.id.startsWith('m_')){months[doc.id.slice(2)]=v.list||[];(v.list||[]).forEach(t=>tx.set(t.id,t))}});
   items.sort((a,b)=>(a.at-b.at)||a.name.localeCompare(b.name,'ar'));
   S.items=items;S.months=clone(months);S.meta=meta;S.orders=orders.sort((a,b)=>a.at-b.at);synced={items:itemsSynced,tx};
-  render();checkKick();
+  shopLoaded=true;importCust();render();checkKick();
 }
 window.addEventListener('error',e=>toast('صار خطأ: '+(e.message||'').slice(0,60)));
 function saveMeta(){if(shop)shop.doc('meta').set(clone(S.meta),{merge:true}).catch(saveErr)}
@@ -573,6 +581,8 @@ const workDay=()=>$('rdate').value||dkey();
 const OWNER_EMAILS=['rrttrrtt258@gmail.com','rasheed@almahal.com'];
 let ROLE='owner';
 const isWorker=()=>ROLE==='worker';
+const isCust=()=>ROLE==='customer';
+let FDB=null,custRef=null,CUSTDOC={},custLinks={},shopLoaded=false,unsubC=null;
 const meEmail=()=>(auth&&auth.currentUser&&auth.currentUser.email||'').toLowerCase();
 function applyRole(){
   ROLE=meEmail()&&!OWNER_EMAILS.includes(meEmail())?'worker':'owner';
@@ -582,8 +592,8 @@ function applyRole(){
     if(!cur||!['sale','exp','ord'].includes(cur.dataset.t))document.querySelector('nav button[data-t="sale"]').click()}
   render();
 }
-function addTx(t){if(isWorker()){t.by=meEmail();t.day=dkey()}t.id=uidGen();t.at=Date.now();t.day=t.day||workDay();const m=t.day.slice(0,7);(S.months[m]=S.months[m]||[]).push(t);saveMonth(m)}
-function removeTx(t){const m=t.day.slice(0,7);S.months[m]=(S.months[m]||[]).filter(x=>x.id!==t.id);saveMonth(m)}
+function addTx(t){if(isCust())return custAdd(t);if(isWorker()){t.by=meEmail();t.day=dkey()}t.id=uidGen();t.at=Date.now();t.day=t.day||workDay();const m=t.day.slice(0,7);(S.months[m]=S.months[m]||[]).push(t);saveMonth(m)}
+function removeTx(t){if(isCust())return;const m=t.day.slice(0,7);S.months[m]=(S.months[m]||[]).filter(x=>x.id!==t.id);saveMonth(m)}
 function saveBlob(blob,name){const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}
 
 // ---------- logic ----------
@@ -607,7 +617,7 @@ function ledgerAll(){
       if(paid>0.005)L.push({t,side:'l',amt:paid,note:`${t.qty} ${t.name} · ${how}`});
     }
     else if(t.type==='buy'&&payOf(t)==='credit')L.push({t,side:'l',amt:t.total,note:`${t.qty} ${t.name} (بضاعة منه)`});
-    else if(t.type==='entry')L.push({t,side:t.side,amt:t.amount,note:[t.method?METH[t.method]:'',t.note||''].filter(Boolean).join(' · ')||''});
+    else if(t.type==='entry')L.push({t,side:t.side,amt:t.amount,note:[t.method?METH[t.method]:'',t.note||'',t.cust&&!isCust()?'✍️ العميل':''].filter(Boolean).join(' · ')||''});
     else if(t.type==='debt')L.push({t,side:t.dir==='owed'?'a':'l',amt:t.amount,note:t.note||'دين'});
     else if(t.type==='pay')L.push({t,side:t.dir==='owed'?'l':'a',amt:t.amount,note:'تسديد'});
   });
@@ -690,7 +700,7 @@ function dateHints(){document.querySelectorAll('input[type="date"]').forEach(inp
   let h=inp.nextElementSibling;if(!h||!h.classList.contains('dhint')){h=document.createElement('div');h.className='dhint';inp.after(h);
     inp.addEventListener('input',()=>h.textContent=dateInfo(inp.value));inp.addEventListener('change',()=>h.textContent=dateInfo(inp.value))}
   h.textContent=dateInfo(inp.value)})}
-function render(){setTimeout(dateHints,0);
+function render(){setTimeout(dateHints,0);if(ROLE==='owner'&&!isWorker())pubCust();
   const today=dkey();
   $('today').textContent=new Date().toLocaleDateString('ar',{weekday:'long',day:'numeric',month:'long'});
   // report
@@ -1070,7 +1080,7 @@ $('addExp').onclick=()=>{
 };
 const METH={cash:'كاش',card:'شبكة',transfer:'حوالة RM',china:'حوالة لحساب الصيني',samaha:'حوالة عين السماحة',tamara:'تمارا'};
 async function askMethod(person,amount){
-  const r=await ask({title:`كيف دفع ${person}؟`,msg:`المبلغ ${fmt(amount)}`,fields:[{label:'طريقة الدفع',type:'select',value:'cash',options:[['cash','💵 كاش'],['card','💳 شبكة'],['transfer','🏦 حوالة RM (رد ماستر)'],['china','🇨🇳 حوالة لحساب الصيني'],['samaha','🏢 حوالة عين السماحة'],['tamara','🟣 تمارا'],['','مو دفع (مبلغ له بس)']]}],ok:'سجّل'});
+  const r=await ask({title:isCust()?'كيف دفعت؟':`كيف دفع ${person}؟`,msg:`المبلغ ${fmt(amount)}`,fields:[{label:'طريقة الدفع',type:'select',value:'cash',options:[['cash','💵 كاش'],['card','💳 شبكة'],['transfer','🏦 حوالة RM (رد ماستر)'],['china','🇨🇳 حوالة لحساب الصيني'],['samaha','🏢 حوالة عين السماحة'],['tamara','🟣 تمارا'],['','مو دفع (مبلغ له بس)']]}],ok:'سجّل'});
   return r?r[0]:null}
 function addEntry(person,amount,note,day,side,errEl,method){
   if(!person){errEl.textContent='اكتب الاسم';return false}
@@ -1089,6 +1099,7 @@ const known=n=>{const P=debts();const k=norm(n);return Object.keys(P).find(x=>no
   if(addEntry(curAcc,+$('aAmt').value,$('aNote').value.trim(),$('aDate').value,id==='aAlayh'?'a':'l',$('aErr'),method)){$('aAmt').value=$('aNote').value='';render();offerSend(curAcc)}
 });
 document.addEventListener('click',e=>{
+  if(isCust()&&e.target.closest&&e.target.closest('[data-del],[data-edit],[data-op],[data-open]'))return;
   const del=e.target.closest&&e.target.closest('[data-del]')?e.target.closest('[data-del]').dataset.del:null;
   if(del){const t=allTx().find(x=>x.id===del);if(t)undo(t);return}
   const ed=e.target.closest&&e.target.closest('[data-edit]');
@@ -1201,7 +1212,7 @@ function accText(A){
   return `كشف حساب: ${A.name}\nبتاريخ ${dmy(dkey())}\n\n`+(A.openHas?`رصيد سابق حتى نهاية ${monthName(ym(addDays(A.from+'-01',-1)))}: ${balTxt(A.open)}\n`:'')+A.L.map(e=>`${dmy(e.t.day)} | ${e.note} | ${e.side==='a'?'عليه':e.side==='l'?'له':'مدفوع'} ${fmt(e.amt)} | الرصيد ${balTxt(e.bal)}`).join('\n')+
    `\n\nإجمالي عليه: ${fmt(A.ta)}\nإجمالي له: ${fmt(A.tl)}\nالإجمالي: ${balTxt(A.bal)}`;
 }
-$('stClose').onclick=$('stClose2').onclick=()=>{$('sheet').hidden=true;curAcc=null};
+$('stClose').onclick=$('stClose2').onclick=()=>{if(isCust())return logout();$('sheet').hidden=true;curAcc=null};
 $('stSearch').addEventListener('input',()=>drawAccount());
 // rename an account: every operation under the old name moves to the new one (or merges into an existing account)
 $('stRename').onclick=async()=>{
@@ -1215,11 +1226,12 @@ $('stRename').onclick=async()=>{
   allTx().filter(t=>t.person&&norm(t.person)===key).forEach(t=>{
     removeTx(t);const c=Object.assign({},t,{person:finalName,id:uidGen()});
     const m=c.day.slice(0,7);(S.months[m]=S.months[m]||[]).push(c);n++});
-  saveMonth();curAcc=finalName;render();drawAccount();toast(`تغيّر الاسم (${n} عملية)`);
+  saveMonth();for(const em in custLinks)if(norm(custLinks[em].name||'')===key&&FDB)FDB.collection('cust').doc(em).set({name:finalName},{merge:true}).catch(()=>{});
+  curAcc=finalName;render();drawAccount();toast(`تغيّر الاسم (${n} عملية)`);
 };
 $('stMonth').addEventListener('change',()=>{accFrom=$('stMonth').value;drawAccount()});
 $('stSearchX').onclick=()=>{$('stSearch').value='';drawAccount();$('stSearch').focus()};
-$('sheet').addEventListener('click',e=>{if(e.target.id==='sheet'){$('sheet').hidden=true;curAcc=null}});
+$('sheet').addEventListener('click',e=>{if(e.target.id==='sheet'&&!isCust()){$('sheet').hidden=true;curAcc=null}});
 $('stWa').onclick=()=>{window.open('https://wa.me/?text='+encodeURIComponent(accText(accView(curAcc,accFrom))),'_blank')};
 // ---- PDF ----
 const loadJs=src=>new Promise((res,rej)=>{if(document.querySelector(`script[src="${src}"]`))return res();const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)});
@@ -1664,6 +1676,92 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')drwOpen(false)});
 (()=>{let x0=null;$('drw').addEventListener('touchstart',e=>{x0=e.touches[0].clientX},{passive:true});
   $('drw').addEventListener('touchend',e=>{if(x0!==null&&e.changedTouches[0].clientX-x0>70)drwOpen(false);x0=null},{passive:true})})();
 $('bkDot2').hidden=$('bkDot').hidden;new MutationObserver(()=>{$('bkDot2').hidden=$('bkDot').hidden}).observe($('bkDot'),{attributes:true});
+
+// ---- customer accounts: a customer signs in and sees only his own statement ----
+// The owner's device copies each linked customer's operations to cust/{email}.tx;
+// the customer adds new entries to cust/{email}.pending, and the owner's device books them into the real ledger.
+const CUST_KEYS=['id','type','person','day','at','side','amount','note','method','qty','name','total','pay','credit','split','dir','cust'];
+function custSan(t){const o={};CUST_KEYS.forEach(k=>{if(t[k]!==undefined&&t[k]!==null)o[k]=t[k]});return o}
+const custUser=em=>em.replace(/@almahal\.com$/,'');
+function startCust(fdb,em){
+  ROLE='customer';document.body.classList.remove('worker');document.body.classList.add('cust');shop=null;
+  $('aAlayh').innerHTML='أخذت بضاعة <b>▼</b>';$('aLah').innerHTML='سدّدت / سلّمت <b>▲</b>';
+  $('stClose2').textContent='تسجيل خروج';$('aNote').placeholder='وش أخذت أو وش طريقة السداد';
+  custRef=fdb.collection('cust').doc(em);
+  unsub=custRef.onSnapshot(d=>applyCust(d.data()||{}),e=>{console.error(e);toast('انقطع الاتصال')});
+}
+function endCust(){if(!document.body.classList.contains('cust'))return;
+  document.body.classList.remove('cust');custRef=null;CUSTDOC={};$('sheet').hidden=true;curAcc=null;
+  $('aAlayh').innerHTML='عليه <b>▼</b>';$('aLah').innerHTML='له <b>▲</b>';$('stClose2').textContent='إغلاق';$('aNote').placeholder=''}
+function applyCust(v){
+  CUSTDOC=v;const name=v.name||'حسابي';const months={},ids=new Set();
+  (v.tx||[]).forEach(t=>{ids.add(t.id);(months[t.day.slice(0,7)]=months[t.day.slice(0,7)]||[]).push(Object.assign({},t,{person:name}))});
+  const P=v.pending||{};for(const id in P){if(ids.has(id))continue;const p=P[id];if(!p||!p.day)continue;
+    (months[p.day.slice(0,7)]=months[p.day.slice(0,7)]||[]).push(Object.assign({},p,{id,type:'entry',person:name,note:'⏳ '+(p.note||'بانتظار المحل')}))}
+  S.months=months;S.items=[];S.orders=[];
+  const first=curAcc===null;curAcc=name;
+  if(first){accFrom=curMonth();$('aDate').value=dkey();$('stSearch').value=''}
+  $('sheet').hidden=false;drawAccount();
+}
+function custAdd(t){
+  if(!custRef)return;
+  t.by=meEmail();t.cust=1;t.day=dkey();t.id=uidGen();t.at=Date.now();t.person=CUSTDOC.name||t.person;
+  const rec=custSan(t);delete rec.person;
+  const m=t.day.slice(0,7);(S.months[m]=S.months[m]||[]).push(Object.assign({},t,{note:'⏳ '+(t.note||'بانتظار المحل')}));
+  custRef.set({pending:{[t.id]:rec}},{merge:true}).catch(saveErr);
+}
+// owner: book entries the customers added
+function importCust(){
+  if(ROLE!=='owner'||isWorker()||!shopLoaded||!shop)return;
+  const have=new Set(allTx().map(t=>t.id));const got=[];
+  for(const em in custLinks){const L=custLinks[em],P=L.pending||{};if(!L.name)continue;
+    for(const id in P){if(have.has(id))continue;const p=P[id]||{};const amount=+p.amount;
+      if(!(amount>0&&amount<1e8))continue;
+      const t={type:'entry',person:L.name,amount,side:p.side==='l'?'l':'a',note:String(p.note||'').slice(0,200),
+        day:/^\d{4}-\d{2}-\d{2}$/.test(p.day||'')?p.day:dkey(),at:+p.at||Date.now(),id,by:em,cust:1};
+      if(p.method&&METH[p.method])t.method=p.method;
+      (S.months[t.day.slice(0,7)]=S.months[t.day.slice(0,7)]||[]).push(t);have.add(id);got.push(t)}}
+  if(got.length){syncAll();render();if(curAcc&&!$('sheet').hidden)drawAccount();
+    const t=got[got.length-1];toast(`✍️ ${t.person} سجّل ${t.side==='a'?'أخذ':'سداد'} ${fmt(t.amount)}`+(got.length>1?` (+${got.length-1})`:''))}
+}
+// owner: keep each linked customer's copy of his statement up to date
+let pubT=null;
+function pubCust(){clearTimeout(pubT);pubT=setTimeout(()=>{
+  if(ROLE!=='owner'||isWorker()||!shopLoaded||!FDB)return;
+  for(const em in custLinks){const L=custLinks[em];if(!L.name)continue;const key=norm(L.name);
+    const tx=allTx().filter(t=>t.person&&norm(t.person)===key).map(custSan);
+    if(JSON.stringify(tx)!==JSON.stringify((L.tx||[]).map(custSan))){L.tx=tx;FDB.collection('cust').doc(em).set({tx},{merge:true}).catch(e=>console.error(e))}}
+},1200)}
+$('stCust').onclick=async()=>{
+  if(ROLE!=='owner'||isWorker()||!FDB)return;
+  const name=accountOf(curAcc).name;
+  const em=Object.keys(custLinks).find(k=>norm(custLinks[k].name||'')===norm(name));
+  if(em){
+    const r=await ask({title:'دخول العميل: '+name,msg:`اسم المستخدم: ${custUser(em)}\nالرابط: ${location.origin+location.pathname}\n\nيشوف حسابه بس، ويقدر يسجل اللي أخذه أو سدّده ويرسل الكشف PDF. ما يقدر يحذف ولا يعدّل.\nاللي يسجله يوصلك ويطلع عليه ✍️.`,ok:'تمام',extra:{label:'🚫 أوقف دخوله'}});
+    if(r&&r.extra&&await ask({title:'توقف دخول '+name+'؟',msg:'ما عاد يقدر يشوف حسابه. عملياته عندك ما تنحذف.',ok:'أوقف',danger:true})){
+      await FDB.collection('cust').doc(em).delete().catch(saveErr);toast('انوقف دخول '+name)}
+    return}
+  const r=await ask({title:'سوّ دخول لـ '+name,msg:'العميل يدخل على نفس الرابط باسم المستخدم وكلمة المرور، ويفتح على حسابه هو بس.',fields:[{label:'اسم المستخدم (حروف إنجليزية أو أرقام)',value:''},{label:'كلمة المرور (6 أحرف أو أكثر)',value:''}],ok:'سوّ الحساب'});
+  if(!r)return;let [u,pw]=r.map(x=>x.trim());u=u.toLowerCase();
+  if(!/^[a-z0-9._-]{3,30}(@[a-z0-9.-]+\.[a-z]{2,})?$/.test(u))return ask({title:'اسم المستخدم ما يصلح',msg:'استخدم حروف إنجليزية أو أرقام بدون مسافات (3 أحرف أو أكثر)، مثلاً: ahmed',ok:'تمام'});
+  if(pw.length<6)return ask({title:'كلمة المرور قصيرة',msg:'لازم 6 أحرف أو أكثر',ok:'تمام'});
+  const email=u.includes('@')?u:u+'@almahal.com';
+  if(OWNER_EMAILS.includes(email))return ask({title:'ما يصلح',msg:'هذا حساب المالك',ok:'تمام'});
+  if(custLinks[email])return ask({title:'الاسم مستخدم',msg:`${custUser(email)} مربوط بحساب ${custLinks[email].name}`,ok:'تمام'});
+  toast('جاري إنشاء الحساب…');
+  try{
+    const sec=firebase.apps.find(a=>a.name==='sec')||firebase.initializeApp(window.FIREBASE_CONFIG,'sec');
+    const sa=sec.auth();try{await sa.setPersistence(firebase.auth.Auth.Persistence.NONE)}catch(e){}
+    try{await withTimeout(sa.createUserWithEmailAndPassword(email,pw),20000)}
+    catch(e){if(!(e&&e.code==='auth/email-already-in-use'))throw e;
+      if(!await ask({title:'اسم المستخدم موجود',msg:`فيه حساب باسم ${custUser(email)} من قبل. تربطه بـ ${name}؟ (كلمة المرور حقته ما تتغير)`,ok:'اربطه'}))return;pw=''}
+    try{await sa.signOut()}catch(e){}
+    await FDB.collection('cust').doc(email).set({name,created:Date.now(),tx:[],pending:{}});
+    custLinks[email]={name,tx:[],pending:{}};pubCust();
+    const msg=`حسابك في المحل 👋\nالرابط: ${location.origin+location.pathname}\nاسم المستخدم: ${custUser(email)}`+(pw?`\nكلمة المرور: ${pw}`:'');
+    if(await ask({title:'انسوّى الدخول ✓',msg:msg+'\n\nأرسل له البيانات.',ok:'📤 أرسلها واتساب'}))window.open('https://wa.me/?text='+encodeURIComponent(msg),'_blank');
+  }catch(e){console.error(e);ask({title:'ما انسوّى الحساب',msg:e&&e.code==='permission-denied'?'لازم تحدّث قواعد Firestore أول (أرسلتها لك).':e&&e.code==='auth/network-request-failed'||e&&e.code==='timeout'?'ما فيه نت':'صار خطأ: '+((e&&e.code)||''),ok:'تمام'})}
+};
 // ---- login & lock (Firebase Auth) ----
 async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 let fails=0,hiddenAt=0,unsub=null,auth=null,signingIn=false;
@@ -1796,13 +1894,20 @@ function boot(){
   firebase.initializeApp(cfg);
   const fdb=firebase.firestore();
   fdb.enablePersistence({synchronizeTabs:true}).catch(()=>{}); // works offline, syncs when back online
-  auth=firebase.auth();
+  auth=firebase.auth();FDB=fdb;
   auth.onAuthStateChanged(u=>{
     if(unsub){unsub();unsub=null}
-    if(!u){ROLE='owner';document.body.classList.remove('worker');shop=null;S.items=[];S.months={};S.meta={};S.orders=[];synced={items:{},tx:new Map()};render();showLogin(false);return}
-    shop=fdb.collection('shop');applyRole();
+    if(unsubC){unsubC();unsubC=null}custLinks={};shopLoaded=false;
+    if(!u){endCust();ROLE='owner';document.body.classList.remove('worker');shop=null;S.items=[];S.months={};S.meta={};S.orders=[];synced={items:{},tx:new Map()};render();showLogin(false);return}
+    const em=(u.email||'').toLowerCase();
+    const goShop=()=>{endCust();shop=fdb.collection('shop');applyRole();
+    if(!isWorker()&&!unsubC)unsubC=fdb.collection('cust').onSnapshot(qs=>{custLinks={};qs.forEach(d=>custLinks[d.id]=d.data()||{});importCust();pubCust()},()=>{});
     unsub=shop.onSnapshot(applySnap,e=>{console.error(e);if(e&&e.code==='permission-denied'){ask({title:'الحساب ما عنده صلاحية',msg:'هذا الحساب ('+meEmail()+') ما هو مضاف في قواعد Firestore، فما يقدر يشوف الأصناف ولا يسجل.\nالمالك لازم يضيف الإيميل في Firestore ← القواعد (Rules) وينشرها.',ok:'تمام'})}else toast('انقطع الاتصال')});
-    setTimeout(()=>touchSession(),1500);
+    setTimeout(()=>touchSession(),1500)};
+    const roleKey='almahal-role-'+em;
+    if(OWNER_EMAILS.includes(em))goShop();
+    else (()=>{try{return fdb.collection('cust').doc(em).get()}catch(e){return Promise.reject(e)}})().then(d=>{try{localStorage.setItem(roleKey,d.exists?'c':'w')}catch(e){}d.exists?startCust(fdb,em):goShop()})
+      .catch(()=>{let r='';try{r=localStorage.getItem(roleKey)}catch(e){}r==='c'?startCust(fdb,em):goShop()});
     if(signingIn)return; // just signed in: unlocked() handles it
     showLogin(true); // returning user: ask for password to unlock
   });
