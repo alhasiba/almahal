@@ -208,8 +208,8 @@ nav button[aria-current="page"]{background:#8b5cf6!important;color:#ffffff!impor
 nav .nbadge{top:3px!important;left:3px!important}
 
 body.cust header,body.cust nav,body.cust .daybar,body.cust #dayNote,body.cust main>section,body.cust .wtag,body.cust #drw,body.cust #drwOv{display:none!important}
-body.cust #stClose,body.cust #stRename,body.cust #stCust,body.cust .x[data-del],body.cust #ledger .hint,body.cust #aDate,body.cust label[for="aDate"]{display:none!important}
-body.cust #sheet .panel{max-height:none;min-height:100%;border-radius:0}
+body.cust #stClose,body.cust #stRename,body.cust #stCust,body.cust .x[data-del],body.cust #ledger .hint,body.cust #aDate,body.cust #aDate+.dhint,body.cust label[for="aDate"]{display:none!important}
+body.cust #sheet .panel{max-height:100%;height:100%;border-radius:0;padding-top:calc(16px + env(safe-area-inset-top,0px));-webkit-overflow-scrolling:touch}
 body.cust #sheet{background:var(--bg)}
 #custHead{display:none}body.cust #custHead{display:block;background:#2a1d4d;color:#ece8fa;border-radius:12px;padding:10px 12px;margin:0 0 10px;font-size:.9rem}
 body.worker #stCust{display:none!important}
