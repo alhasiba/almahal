@@ -1700,7 +1700,7 @@ function applyCust(v){
     (months[p.day.slice(0,7)]=months[p.day.slice(0,7)]||[]).push(Object.assign({},p,{id,type:'entry',person:name,note:'⏳ '+(p.note||'بانتظار المحل')}))}
   S.months=months;S.items=[];S.orders=[];
   const first=curAcc===null;curAcc=name;
-  if(first){accFrom=curMonth();$('aDate').value=dkey();$('stSearch').value=''}
+  if(first){accFrom='all';$('aDate').value=dkey();$('stSearch').value=''}
   $('sheet').hidden=false;drawAccount();
 }
 function custAdd(t){
@@ -1712,15 +1712,19 @@ function custAdd(t){
 }
 // owner: book entries the customers added
 function importCust(){
-  if(ROLE!=='owner'||isWorker()||!shopLoaded||!shop)return;
+  if(ROLE!=='owner'||isWorker()||!shopLoaded||!shop||!FDB)return;
   const have=new Set(allTx().map(t=>t.id));const got=[];
   for(const em in custLinks){const L=custLinks[em],P=L.pending||{};if(!L.name)continue;
-    for(const id in P){if(have.has(id))continue;const p=P[id]||{};const amount=+p.amount;
+    const clear={};
+    for(const id in P){clear[id]=FV().delete();if(have.has(id))continue;const p=P[id]||{};const amount=+p.amount;
       if(!(amount>0&&amount<1e8))continue;
       const t={type:'entry',person:L.name,amount,side:p.side==='l'?'l':'a',note:String(p.note||'').slice(0,200),
         day:/^\d{4}-\d{2}-\d{2}$/.test(p.day||'')?p.day:dkey(),at:+p.at||Date.now(),id,by:em,cust:1};
       if(p.method&&METH[p.method])t.method=p.method;
-      (S.months[t.day.slice(0,7)]=S.months[t.day.slice(0,7)]||[]).push(t);have.add(id);got.push(t)}}
+      (S.months[t.day.slice(0,7)]=S.months[t.day.slice(0,7)]||[]).push(t);have.add(id);got.push(t)}
+    // booked once, then removed from the customer's queue: deleting or editing it later sticks
+    if(Object.keys(clear).length){const key=norm(L.name);const tx=allTx().filter(t=>t.person&&norm(t.person)===key).map(custSan);
+      L.tx=tx;L.pending={};FDB.collection('cust').doc(em).set({tx,pending:clear},{merge:true}).catch(e=>console.error(e))}}
   if(got.length){syncAll();render();if(curAcc&&!$('sheet').hidden)drawAccount();
     const t=got[got.length-1];toast(`✍️ ${t.person} سجّل ${t.side==='a'?'أخذ':'سداد'} ${fmt(t.amount)}`+(got.length>1?` (+${got.length-1})`:''))}
 }
