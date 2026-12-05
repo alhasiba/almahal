@@ -198,6 +198,7 @@ body.locked{overflow:hidden}
 .drw .dname{font-weight:700;color:#fff;direction:ltr;text-align:right}
 .drw .dout{font:inherit;margin-inline-start:auto;background:none;border:0;color:#f87171;font-size:.85rem;cursor:pointer;padding:8px}
   .drw [hidden]{display:none!important}
+.drw .dt.neg-on{outline:2px solid #f59e0b;color:#fde68a}
 body.worker .drw .dt:not([data-go="sale"]):not([data-go="exp"]):not([data-go="ord"]):not([data-m="lock"]){display:none!important}
 
 nav{background:#1a1033!important;border-top:1px solid #2a1d4d!important}
@@ -492,7 +493,7 @@ body.worker #stCust{display:none!important}
 <aside class="drw" id="drw" aria-label="القائمة" aria-hidden="true">
 <div class="dtop"><div class="dlogo">ح</div><div><div class="dttl">الحاسبة</div><div class="dsub" id="drwRole">لوحة المالك</div></div></div>
 <div class="dsec">الرئيسية</div><div class="dgrid"><button class="dt" data-go="report"><span class="e">🧾</span>التقرير</button><button class="dt" data-go="sale"><span class="e">⬆️</span>بيع</button><button class="dt" data-go="buy"><span class="e">⬇️</span>شراء</button><button class="dt" data-go="inv"><span class="e">📦</span>المخزون</button><button class="dt" data-go="exp"><span class="e">💵</span>الخرج</button><button class="dt" data-go="debt"><span class="e">👥</span>الديون</button><button class="dt" data-go="ord"><span class="e">📋</span>الطلبيات<span class="nbadge2" id="oBadge2" hidden></span></button></div>
-<div class="dsec dset">الإعدادات</div><div class="dgrid"><button class="dt" data-m="week"><span class="e">📅</span>التقرير الأسبوعي</button><button class="dt" data-m="month"><span class="e">🗓️</span>التقرير الشهري</button><button class="dt" data-m="backup"><span class="e">💾</span>النسخة الاحتياطية<span class="nbadge2" id="bkBadge2" hidden>!</span></button><button class="dt" data-m="devices"><span class="e">📱</span>الأجهزة المتصلة</button><button class="dt" data-m="owner"><span class="e">👑</span>دخول المالك</button><button class="dt" data-m="delete"><span class="e">🗑️</span>حذف العمليات</button><button class="dt" data-m="lock"><span class="e">🔒</span>قفل التطبيق</button></div>
+<div class="dsec dset">الإعدادات</div><div class="dgrid"><button class="dt" data-m="week"><span class="e">📅</span>التقرير الأسبوعي</button><button class="dt" data-m="month"><span class="e">🗓️</span>التقرير الشهري</button><button class="dt" data-m="backup"><span class="e">💾</span>النسخة الاحتياطية<span class="nbadge2" id="bkBadge2" hidden>!</span></button><button class="dt" data-m="devices"><span class="e">📱</span>الأجهزة المتصلة</button><button class="dt" data-m="owner"><span class="e">👑</span>دخول المالك</button><button class="dt" data-x="neg" id="negTile"><span class="e">➖</span><span id="negTxt">الكمية بالسالب</span></button><button class="dt" data-m="delete"><span class="e">🗑️</span>حذف العمليات</button><button class="dt" data-m="lock"><span class="e">🔒</span>قفل التطبيق</button></div>
 <div class="dusr"><div><div class="dav" id="drwAv">ر</div><div><div class="dname" id="drwName"></div><div class="dsub" id="drwRole2">مالك</div></div><button class="dout" id="drwOut">⇦ خروج</button></div></div>
 </aside>
 <div class="toast" id="toast" role="status"></div>
@@ -570,6 +571,7 @@ function applySnap(s){
   shopLoaded=true;importCust();render();checkKick();
 }
 window.addEventListener('error',e=>toast('صار خطأ: '+(e.message||'').slice(0,60)));
+const allowNeg=()=>!!(S.meta&&S.meta.allowNeg);
 function saveMeta(){if(shop)shop.doc('meta').set(clone(S.meta),{merge:true}).catch(saveErr)}
 function saveItems(){syncAll()}
 const ordRec=o=>({kind:o.kind,name:o.name||'',phone:o.phone||'',item:o.item,day:o.day,at:o.at,done:o.done||0});
@@ -819,7 +821,7 @@ $('ciGo').onclick=async()=>{
   if(!rows.length)return E('الصق الأصناف أول');
   const person=known($('ciWho').value.trim());if(!person)return E('اكتب اسم الزبون');
   const short=rows.filter(r=>r.i&&r.i.qty<r.qty);
-  if(short.length)return E('الكمية ما تكفي: '+short.map(r=>`${r.i.name} (المتوفر ${r.i.qty})`).join('، '));
+  if(short.length&&!allowNeg())return E('الكمية ما تكفي: '+short.map(r=>`${r.i.name} (المتوفر ${r.i.qty})`).join('، '));
   const day=$('ciDate').value||workDay(),tot=rows.reduce((a,r)=>a+r.qty*r.price,0);
   const outside=rows.filter(r=>!r.i).length;
   if(!await ask({title:`تسجلها على ${person}؟`,msg:`${rows.length} صنف · الإجمالي ${fmt(tot)}${outside?`\n${outside} صنف مو في المخزون، بينسجل كمبلغ عليه بدون ما يأثر على المخزون`:''}`,ok:'سجّلها'}))return;
@@ -847,7 +849,7 @@ $('impGo').onclick=async()=>{
     if(!i){i={id:uidGen(),name:r.name,qty:0,cost:0,at:Date.now()};S.items.push(i)}
     if(r.cost===null){i.qty+=r.qty;continue}
     const total=r.qty*r.cost;
-    i.cost=(i.qty*i.cost+total)/(i.qty+r.qty);i.qty+=r.qty;
+    {const q0=Math.max(i.qty,0);i.cost=(q0*i.cost+total)/(q0+r.qty)}i.qty+=r.qty;
     addTx({type:'buy',itemId:i.id,name:i.name,qty:r.qty,total,pay,credit,person:sup});
     waitingFor(i.name).forEach(o=>{if(!waiting.includes(o))waiting.push(o)});
   }
@@ -1023,7 +1025,7 @@ function lineFromForm(E){
   }
   if(!(qty>0))return E('اكتب الكمية'),null;
   const inCart=cart.filter(l=>l.itemId===i.id).reduce((a,l)=>a+l.qty,0);
-  if(qty+inCart>i.qty)return E(`المتوفر من ${i.name} ${i.qty} بس`),null;
+  if(!allowNeg()&&qty+inCart>i.qty)return E(`المتوفر من ${i.name} ${i.qty} بس`),null;
   if(!(total>=0)||$('sTotal').value==='')return E('اكتب المبلغ'),null;
   return{itemId:i.id,name:i.name,qty,total,cost:i.cost*qty};
 }
@@ -1068,7 +1070,7 @@ $('addBuy').onclick=()=>{
   else i=item(buySel);
   if(!i)return E('ابحث عن الصنف أو اكتب اسم صنف جديد');if(!(qty>0))return E('اكتب الكمية');if(!(total>=0)||$('pTotal').value==='')return E('اكتب المبلغ');
   if(credit&&!sup)return E('اكتب اسم المورد عشان ينسجل الدين');
-  i.cost=(i.qty*i.cost+total)/(i.qty+qty);i.qty+=qty;saveItems();
+  {const q0=Math.max(i.qty,0);i.cost=(q0*i.cost+total)/(q0+qty)}i.qty+=qty;saveItems();
   addTx({type:'buy',itemId:i.id,name:i.name,qty,total,pay,credit,person:sup});
   E('');$('pQty').value=$('pTotal').value='';$('pQ').value='';buySel=null;render();toast(`انضاف ${qty} ${i.name} للمخزون`);
   const W=waitingFor(i.name);if(W.length)ask({title:'فيه زبون طالب هذا الصنف',msg:W.map(o=>`${o.name}${o.phone?' ('+o.phone+')':''} طلب ${o.item} يوم ${dmy(o.day)}`).join('\n'),ok:'تمام'});
@@ -1132,7 +1134,7 @@ async function editOp(id){
   if(!(total>=0)||r[1].trim()==='')return ask({title:'اكتب المبلغ',ok:'تمام'});
   if(pay==='credit'&&!person)return ask({title:'اكتب اسم الزبون',msg:'البيع بالدين يحتاج اسم الزبون.',ok:'تمام'});
   const it=t.itemId?item(t.itemId):null,diff=qty-t.qty;
-  if(it&&diff>it.qty)return ask({title:'الكمية ما تكفي',msg:`المتوفر من ${it.name} ${it.qty} بس`,ok:'تمام'});
+  if(it&&diff>it.qty&&!allowNeg())return ask({title:'الكمية ما تكفي',msg:`المتوفر من ${it.name} ${it.qty} بس`,ok:'تمام'});
   if(it&&diff){it.qty-=diff;saveItems()}
   const unit=t.qty?t.cost/t.qty:0;
   replaceTx(t,{qty,total,pay,credit:pay==='credit',person,day,cost:unit*qty});
@@ -1656,7 +1658,14 @@ function drwOpen(o){
   $('drw').setAttribute('aria-hidden',!o);$('drwBtn').setAttribute('aria-expanded',o);
   if(o)drwSync();
 }
-function drwSync(){
+async function toggleNeg(){
+  if(ROLE!=='owner'||isWorker())return;
+  const on=allowNeg();
+  if(!await ask({title:on?'توقف البيع بالسالب؟':'تسمح بالبيع بالسالب؟',msg:on?'ما عاد يقدر أحد يبيع أكثر من الكمية الموجودة في المخزون.':'تقدر تبيع حتى لو الكمية صفر أو ما تكفي، والمخزون ينزل بالسالب (مثلاً -1) لين تضيف الفاتورة.\nينطبق على كل الأجهزة.',ok:on?'أوقفه':'اسمح'}))return;
+  S.meta.allowNeg=!on;saveMeta();negSync();render();toast(on?'انوقف البيع بالسالب':'صار البيع بالسالب مسموح')
+}
+function negSync(){const on=allowNeg();$('negTxt').textContent=on?'السالب: مسموح ✓':'السالب: مقفّل';$('negTile').classList.toggle('neg-on',on)}
+function drwSync(){negSync();
   const cur=document.querySelector('nav button[aria-current="page"]');
   document.querySelectorAll('#drw [data-go]').forEach(b=>b.classList.toggle('on',!!cur&&cur.dataset.t===b.dataset.go));
   document.querySelectorAll('#drw [data-m]').forEach(b=>{const m=document.querySelector('#menu [data-m="'+b.dataset.m+'"]');b.hidden=!!(m&&m.hidden)});
@@ -1670,6 +1679,7 @@ $('drwBtn').onclick=e=>{e.stopPropagation();drwOpen(true)};
 $('drwOv').onclick=()=>drwOpen(false);
 $('drwOut').onclick=()=>{drwOpen(false);logout()};
 $('drw').addEventListener('click',e=>{const b=e.target.closest('.dt');if(!b)return;drwOpen(false);
+  if(b.dataset.x==='neg'){toggleNeg();return}
   if(b.dataset.go){const n=document.querySelector('nav button[data-t="'+b.dataset.go+'"]');if(n)n.click()}
   else{const m=document.querySelector('#menu [data-m="'+b.dataset.m+'"]');if(m)m.click()}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')drwOpen(false)});
