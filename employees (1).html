@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>الموظفين</title>
+<style>
+body{font-family:system-ui,Tahoma,sans-serif;margin:0;background:#f4f6f8;color:#222}
+header{background:#1f3a5f;color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}
+main{padding:12px;max-width:720px;margin:auto}
+.card{background:#fff;border-radius:10px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0001}
+input,select,textarea,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #ccc;width:100%;box-sizing:border-box;margin-bottom:8px}
+button{background:#1f3a5f;color:#fff;border:none;cursor:pointer}
+button.sec{background:#e8edf3;color:#1f3a5f}
+button.danger{background:#b3261e}
+header button{width:auto;margin:0;padding:6px 12px}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.muted{color:#777;font-size:14px}
+.hidden{display:none!important}
+#out{white-space:pre-wrap;background:#f0f0f0;padding:10px;border-radius:8px;font-size:14px}
+</style>
+</head>
+<body>
+<header><b>الموظفين</b><button class="sec" id="logout">خروج</button></header>
+<main>
+
+<section id="login" class="card">
+  <h3>تسجيل دخول المالك</h3>
+  <p id="cfgMsg" class="muted"></p>
+  <input id="email" type="email" placeholder="البريد" autocomplete="username">
+  <input id="pass" type="password" placeholder="كلمة المرور" autocomplete="current-password">
+  <button id="loginBtn">دخول</button>
+  <p id="loginErr" class="muted"></p>
+</section>
+
+<section id="denied" class="card hidden"><p>هذا القسم للمالك فقط.</p></section>
+
+<div id="app" class="hidden">
+
+  <div class="card">
+    <h3 id="formTitle">موظف جديد</h3>
+    <input id="f_name" placeholder="الاسم">
+    <div class="row"><input id="f_phone" placeholder="الجوال"><input id="f_job" placeholder="الوظيفة"></div>
+    <div class="row"><input id="f_salary" type="number" placeholder="الراتب الشهري"><input id="f_start" type="date"></div>
+    <select id="f_contract"><option>دوام كامل</option><option>دوام جزئي</option><option>مؤقت</option></select>
+    <textarea id="f_note" placeholder="ملاحظات"></textarea>
+    <input type="hidden" id="f_id">
+    <button id="saveEmp">حفظ</button>
+    <button class="sec" id="clearForm">مسح</button>
+  </div>
+
+  <div class="card">
+    <h3>استيراد من نص</h3>
+    <p class="muted">الصق سطور بهذا الشكل: الاسم | الجوال | الوظيفة | الراتب</p>
+    <textarea id="paste" rows="4"></textarea>
+    <button class="sec" id="importBtn">استيراد</button>
+    <p id="importMsg" class="muted"></p>
+  </div>
+
+  <div class="card">
+    <h3>الموظفون</h3>
+    <input id="search" placeholder="بحث بالاسم أو الوظيفة">
+    <div id="list"></div>
+  </div>
+
+  <div class="card">
+    <h3>موظفو الذكاء الاصطناعي</h3>
+    <select id="t_worker">
+      <option value="accountant">المحاسب: الحسابات والديون والتقارير</option>
+      <option value="support">خدمة العملاء: الطلبات والموردين والرد</option>
+      <option value="content">المحتوى: سكربتات وعناوين وجدولة</option>
+    </select>
+    <textarea id="t_text" rows="3" placeholder="اكتب المهمة"></textarea>
+    <button id="addTask">إضافة مهمة</button>
+    <select id="t_filter">
+      <option value="">كل الموظفين</option>
+      <option value="accountant">المحاسب</option>
+      <option value="support">خدمة العملاء</option>
+      <option value="content">المحتوى</option>
+    </select>
+    <div id="taskList"></div>
+  </div>
+
+  <div id="advCard" class="card hidden">
+    <h3 id="advTitle"></h3>
+    <div class="row"><input id="a_amount" type="number" placeholder="المبلغ"><input id="a_date" type="date"></div>
+    <input id="a_note" placeholder="السبب / ملاحظة">
+    <button id="saveAdv">إضافة سلفة</button>
+    <div id="advList"></div>
+  </div>
+
+  <div class="card">
+    <h3>تصدير للذكاء الاصطناعي</h3>
+    <p class="muted">انسخ النص وألصقه في الشات مع سؤالك.</p>
+    <button class="sec" id="exportBtn">إنشاء النص</button>
+    <div id="out" class="hidden"></div>
+  </div>
+
+</div>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+// ====== إعدادات (انسخها من ملف الحاسبة الحالي) ======
+const firebaseConfig = {
+  /* apiKey: "...", authDomain: "...", projectId: "...", appId: "..." */
+};
+const OWNER_UID = "PASTE_OWNER_UID";
+// =====================================================
+
+if (!firebaseConfig.apiKey) document.getElementById('cfgMsg').textContent = 'لم تُضف إعدادات Firebase بعد. انسخ firebaseConfig من ملف الحاسبة ثم حدّث الصفحة.';
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+let emps = [], advs = [], tasks = [], unsubs = [], selected = null;
+
+function todayStr(){
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+const thisMonth = () => todayStr().slice(0,7);
+const advOfMonth = empId => advs
+  .filter(a => a.empId === empId && (a.date||'').slice(0,7) === thisMonth())
+  .reduce((s,a) => s + Number(a.amount||0), 0);
+
+function show(which){
+  ['login','denied','app'].forEach(x => $(x).classList.toggle('hidden', x !== which));
+}
+
+auth.onAuthStateChanged(user => {
+  unsubs.forEach(f => f()); unsubs = [];
+  $('logout').classList.toggle('hidden', !user);
+  if (!user){ show('login'); return; }
+  if (user.uid !== OWNER_UID){ show('denied'); return; }
+  show('app');
+  unsubs.push(db.collection('employees').onSnapshot(s => {
+    emps = s.docs.map(d => ({id:d.id, ...d.data()}))
+      .sort((a,b) => (a.name||'').localeCompare(b.name||'', 'ar'));
+    render();
+  }));
+  unsubs.push(db.collection('tasks').onSnapshot(s => {
+    tasks = s.docs.map(d => ({id:d.id, ...d.data()}));
+    renderTasks();
+  }));
+  unsubs.push(db.collection('advances').onSnapshot(s => {
+    advs = s.docs.map(d => ({id:d.id, ...d.data()}));
+    render();
+  }));
+});
+
+$('loginBtn').onclick = async () => {
+  try { await auth.signInWithEmailAndPassword($('email').value.trim(), $('pass').value); }
+  catch(e){ $('loginErr').textContent = 'خطأ في الدخول: ' + e.message; }
+};
+$('logout').onclick = () => auth.signOut();
+
+function render(){
+  const q = $('search').value.trim();
+  const list = emps.filter(e => !q || (e.name + ' ' + (e.job||'')).includes(q));
+  $('list').innerHTML = list.map(e => {
+    const adv = advOfMonth(e.id);
+    const net = Number(e.salary||0) - adv;
+    return `<div class="card">
+      <b>${esc(e.name)}</b> <span class="muted">${esc(e.job)} · ${esc(e.contract)}</span><br>
+      <span class="muted">${esc(e.phone)} · الراتب ${Number(e.salary||0)} · سلف الشهر ${adv} · الصافي ${net}</span>
+      <div class="row" style="margin-top:8px">
+        <button class="sec" data-act="edit" data-id="${e.id}">تعديل</button>
+        <button class="sec" data-act="adv" data-id="${e.id}">السلف</button>
+        <button class="danger" data-act="del" data-id="${e.id}">حذف</button>
+      </div></div>`;
+  }).join('') || '<p class="muted">لا يوجد موظفين</p>';
+  if (selected) renderAdv();
+}
+
+$('search').oninput = render;
+
+$('list').onclick = async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const id = b.dataset.id, emp = emps.find(x => x.id === id); if (!emp) return;
+  if (b.dataset.act === 'edit') fill(emp);
+  if (b.dataset.act === 'adv'){ selected = id; renderAdv(); }
+  if (b.dataset.act === 'del' && confirm('حذف الموظف ' + emp.name + '؟'))
+    await db.collection('employees').doc(id).delete();
+};
+
+function fill(e){
+  $('formTitle').textContent = 'تعديل: ' + e.name;
+  $('f_id').value = e.id; $('f_name').value = e.name||''; $('f_phone').value = e.phone||'';
+  $('f_job').value = e.job||''; $('f_salary').value = e.salary||''; $('f_start').value = e.start||'';
+  $('f_contract').value = e.contract||'دوام كامل'; $('f_note').value = e.note||'';
+  window.scrollTo(0,0);
+}
+function clearForm(){
+  ['f_id','f_name','f_phone','f_job','f_salary','f_start','f_note'].forEach(i => $(i).value = '');
+  $('formTitle').textContent = 'موظف جديد';
+}
+$('clearForm').onclick = clearForm;
+
+$('saveEmp').onclick = async () => {
+  const data = {
+    name: $('f_name').value.trim(), phone: $('f_phone').value.trim(), job: $('f_job').value.trim(),
+    salary: Number($('f_salary').value || 0), start: $('f_start').value,
+    contract: $('f_contract').value, note: $('f_note').value.trim(),
+    updated: firebase.firestore.FieldValue.serverTimestamp()
+  };
+  if (!data.name) return alert('اكتب الاسم');
+  const id = $('f_id').value;
+  if (id) await db.collection('employees').doc(id).update(data);
+  else await db.collection('employees').add(data);
+  clearForm();
+};
+
+$('importBtn').onclick = async () => {
+  const lines = $('paste').value.split('\n').map(l => l.trim()).filter(Boolean);
+  const batch = db.batch(); let n = 0;
+  for (const l of lines){
+    const p = l.split('|').map(x => x.trim()); if (!p[0]) continue;
+    batch.set(db.collection('employees').doc(), {
+      name: p[0], phone: p[1]||'', job: p[2]||'', salary: Number(p[3]||0),
+      start: '', contract: 'دوام كامل', note: '',
+      updated: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    n++;
+  }
+  if (!n) { $('importMsg').textContent = 'ما فيه سطور صالحة'; return; }
+  await batch.commit();
+  $('paste').value = ''; $('importMsg').textContent = 'تم استيراد ' + n + ' موظف';
+};
+
+function renderAdv(){
+  const e = emps.find(x => x.id === selected);
+  if (!e){ $('advCard').classList.add('hidden'); selected = null; return; }
+  $('advCard').classList.remove('hidden');
+  $('advTitle').textContent = 'سلف: ' + e.name;
+  const mine = advs.filter(a => a.empId === selected)
+    .sort((a,b) => (b.date||'').localeCompare(a.date||''));
+  $('advList').innerHTML = mine.map(a =>
+    `<div class="row" style="margin:6px 0;align-items:center">
+       <span>${esc(a.date)} · ${Number(a.amount)} · ${esc(a.note)}</span>
+       <button class="danger" style="flex:0 0 70px" data-adv="${a.id}">حذف</button>
+     </div>`).join('') || '<p class="muted">ما فيه سلف</p>';
+}
+
+$('saveAdv').onclick = async () => {
+  const amount = Number($('a_amount').value);
+  if (!selected || !amount) return alert('اكتب المبلغ');
+  await db.collection('advances').add({
+    empId: selected, amount, date: $('a_date').value || todayStr(),
+    note: $('a_note').value.trim()
+  });
+  $('a_amount').value = ''; $('a_note').value = '';
+};
+
+$('advList').onclick = async e => {
+  const id = e.target.dataset.adv;
+  if (id && confirm('حذف السلفة؟')) await db.collection('advances').doc(id).delete();
+};
+
+$('exportBtn').onclick = () => {
+  const lines = emps.map(e => {
+    const adv = advOfMonth(e.id), sal = Number(e.salary||0);
+    return `${e.name} | ${e.job||''} | ${e.contract||''} | راتب ${sal} | سلف الشهر ${adv} | صافي ${sal - adv}`;
+  });
+  $('out').textContent = `بيانات الموظفين (${thisMonth()}):\n` + lines.join('\n');
+  $('out').classList.remove('hidden');
+};
+// ====== موظفو الذكاء الاصطناعي والمهام ======
+const WORKERS = {
+  accountant: {name:'المحاسب', role:'متابعة الحسابات والديون والفواتير والمصاريف والتقارير. اعرض الأرقام مرتبة وواضحة.'},
+  support:    {name:'خدمة العملاء', role:'الطلبات الواردة والموردين والرد على الزبائن بأسلوب مهذب وواضح.'},
+  content:    {name:'المحتوى', role:'سكربتات فيديوهات تيك توك ويوتيوب والعناوين والأفكار وخطة النشر.'}
+};
+const STATUSES = ['جديدة','قيد التنفيذ','منتهية'];
+const workerName = k => (WORKERS[k] && WORKERS[k].name) || k;
+
+$('addTask').onclick = async () => {
+  const text = $('t_text').value.trim();
+  if (!text) return alert('اكتب المهمة');
+  await db.collection('tasks').add({worker: $('t_worker').value, text, status: 'جديدة', result: '', created: Date.now()});
+  $('t_text').value = '';
+};
+
+$('t_filter').onchange = renderTasks;
+
+function renderTasks(){
+  const f = $('t_filter').value;
+  const list = tasks.filter(t => !f || t.worker === f).sort((a,b) => (b.created||0) - (a.created||0));
+  $('taskList').innerHTML = list.map(t => `<div class="card" style="margin-bottom:8px">
+      <b>${esc(workerName(t.worker))}</b> <span class="muted">${esc(t.status)}</span>
+      <p style="white-space:pre-wrap">${esc(t.text)}</p>
+      <select data-st="${t.id}">${STATUSES.map(s => `<option ${s === t.status ? 'selected' : ''}>${s}</option>`).join('')}</select>
+      <textarea rows="3" data-res="${t.id}" placeholder="النتيجة">${esc(t.result)}</textarea>
+      <div class="row">
+        <button class="sec" data-copy="${t.id}">نسخ للشات</button>
+        <button class="danger" data-del="${t.id}">حذف</button>
+      </div></div>`).join('') || '<p class="muted">ما فيه مهام</p>';
+}
+
+$('taskList').onchange = async e => {
+  const st = e.target.dataset.st, rs = e.target.dataset.res;
+  if (st) await db.collection('tasks').doc(st).update({status: e.target.value});
+  if (rs) await db.collection('tasks').doc(rs).update({result: e.target.value});
+};
+
+$('taskList').onclick = async e => {
+  const c = e.target.dataset.copy, d = e.target.dataset.del;
+  if (c){
+    const t = tasks.find(x => x.id === c); const w = t && WORKERS[t.worker]; if (!w) return;
+    const prompt = `أنت الموظف "${w.name}". دورك: ${w.role}\nالمهمة:\n${t.text}\nأرجع النتيجة جاهزة للنسخ.`;
+    try { await navigator.clipboard.writeText(prompt); alert('تم النسخ، ألصقها في الشات'); }
+    catch(err){ alert(prompt); }
+  }
+  if (d && confirm('حذف المهمة؟')) await db.collection('tasks').doc(d).delete();
+};
+</script>
+</body>
+</html>
